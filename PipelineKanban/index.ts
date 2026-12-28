@@ -49,6 +49,7 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
   // load, so later changes by other people show up instead of being hidden.
   private confirmedMoves = new Set<string>();
   private lastPageRequestAt = -1;
+  private columnsRequested = false;
 
   public init(
     context: ComponentFramework.Context<IInputs>,
@@ -70,6 +71,7 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
 
   public updateView(context: ComponentFramework.Context<IInputs>): void {
     this.context = context;
+    if (this.requestMissingColumns([this.groupByField, this.valueField])) return;
     const dataSet = context.parameters.records;
     if (!dataSet.loading && !dataSet.error) {
       this.confirmedMoves.forEach((id) => delete this.pendingOverrides[id]);
@@ -140,6 +142,12 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
     }
     if (dataSet.error) {
       this.renderShell(`Couldn't load records: ${dataSet.errorMessage ?? "unknown error"}`);
+      return;
+    }
+
+    // Better a clear message than a board with everything under "Unassigned".
+    if (this.columnsRequested && !dataSet.columns.some((c) => c.name === this.groupByField)) {
+      this.renderShell(`Add the column "${this.groupByField}" to this view so the board can group by it.`);
       return;
     }
 
@@ -279,7 +287,24 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
     addBtn.addEventListener("click", () => this.createInColumn(columnValue));
   }
 
-  // ---------- paging ----------
+  // ---------- columns and paging ----------
+
+  /**
+   * Record values are only available for columns that are part of the dataset.
+   * Without this check, a field missing from the view silently reads as empty.
+   * Asks Dynamics to load the missing ones. Returns true while waiting.
+   */
+  private requestMissingColumns(fields: string[]): boolean {
+    const dataSet = this.context.parameters.records;
+    if (dataSet.loading || dataSet.error || this.columnsRequested) return false;
+    const missing = fields.filter((f) => f && !dataSet.columns.some((c) => c.name === f));
+    if (missing.length === 0 || !dataSet.addColumn) return false;
+    this.columnsRequested = true;
+    missing.forEach((f) => dataSet.addColumn?.(f));
+    this.lastPageRequestAt = -1;
+    dataSet.refresh();
+    return true;
+  }
 
   /**
    * A dataset only holds the pages loaded so far, so counts and totals would

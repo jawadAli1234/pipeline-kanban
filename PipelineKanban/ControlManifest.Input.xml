@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest>
-  <control namespace="Contoso" constructor="PipelineKanban" version="0.5.0"
+  <control namespace="Contoso" constructor="PipelineKanban" version="0.5.1"
             display-name-key="Pipeline Kanban" description-key="Drag-and-drop kanban board for any view, grouped by a choice column"
             control-type="standard">
 
