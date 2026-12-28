@@ -41,10 +41,22 @@ Note the `--template dataset` — this is a dataset-type control (bound to a vie
 
 Dynamics' "official" pipeline stage usually lives inside a Business Process Flow (BPF), not as a plain field — and BPF stage transitions involve a separate process-tracking mechanism (`stageid`, `traversedpath`) plus per-stage required-field validation that isn't reachable from a dataset-bound control the way it is from an open record's form. This control instead groups by **any Choice column you configure** — e.g. a plain "Pipeline Stage" field, or a built-in one like Forecast Category — which is simple, safe, and fully under your control. If your organization needs BPF-stage-aware dragging with validation, that's a meaningfully larger, riskier build and isn't what this control does today.
 
+## Need real process stages?
+
+[**BPF Pipeline Kanban**](https://github.com/jawadAli1234/BpfPipelineKanban-release) drives an actual Business Process Flow: one stage at a time, with required fields checked before a card moves on.
+
+## What's new in 1.1
+
+Version 1.1 is a **pre-release**: tested in a simulated Dynamics page, not yet in a live environment. Try it in a test environment first.
+
+- Security: record names and labels are now escaped, so text containing HTML can't run as code in another user's browser.
+- Counts and totals include every page of the view, up to 2,000 records
+- Changes made by colleagues now show up on cards you moved earlier
+
 ## Known limitations
 
 - **Choice fields only** — no Business Process Flow stage support in this version
-- **Dataset page size applies** — very large views may not show every record without additional paging handling
+- **2,000 records per board** — all pages of the view load automatically up to that limit; above it, the board says that counts and totals cover only the loaded records
 - **No multi-select drag** — one card at a time
 - **"+ New" can't pre-select a column's exact Choice value on the create form itself** — it opens the standard quick-create, then sets the field after saving, so there's a brief moment where the form shows its own default before the correct value is applied
 
