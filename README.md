@@ -47,14 +47,16 @@ Dynamics' "official" pipeline stage usually lives inside a Business Process Flow
 
 ## What's new in 1.1
 
-Version 1.1 is a **pre-release**: tested in a simulated Dynamics page, not yet in a live environment. Try it in a test environment first.
+Tested in a live Dynamics 365 sandbox on 28 December 2026.
 
 - Security: record names and labels are now escaped, so text containing HTML can't run as code in another user's browser.
 - Counts and totals include every page of the view, up to 2,000 records
+- The board loads the group-by and value fields itself, even if they aren't columns in the view (before, every card landed in "Unassigned")
 - Changes made by colleagues now show up on cards you moved earlier
 
 ## Known limitations
 
+- **Totals don't convert currencies** — if records use different currencies, use a base-currency column such as `estimatedvalue_base` as the value field
 - **Choice fields only** — no Business Process Flow stage support in this version
 - **2,000 records per board** — all pages of the view load automatically up to that limit; above it, the board says that counts and totals cover only the loaded records
 - **No multi-select drag** — one card at a time
