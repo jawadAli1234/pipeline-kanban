@@ -1,7 +1,6 @@
 import { IInputs, IOutputs } from "./generated/ManifestTypes";
 
 type EntityRecord = ComponentFramework.PropertyHelper.DataSetApi.EntityRecord;
-type DataSet = ComponentFramework.PropertyTypes.DataSet;
 
 interface ColumnOption {
   value: number;
@@ -16,6 +15,19 @@ interface OptionSetOption {
 interface PicklistMetadataResponse {
   OptionSet?: { Options: OptionSetOption[] };
 }
+
+/** Escapes text before it goes into innerHTML: record names and labels are user data. */
+function esc(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Upper limit on records loaded into one board, so a huge view can't hang the browser. */
+const MAX_RECORDS = 2000;
 
 export class PipelineKanban implements ComponentFramework.StandardControl<IInputs, IOutputs> {
   private container!: HTMLDivElement;
@@ -33,6 +45,10 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
   // Optimistic local override so a dragged card jumps columns immediately,
   // before the server round trip / dataset refresh confirms it.
   private pendingOverrides: Record<string, number> = {};
+  // Moves the server has confirmed. Their override is dropped on the next data
+  // load, so later changes by other people show up instead of being hidden.
+  private confirmedMoves = new Set<string>();
+  private lastPageRequestAt = -1;
 
   public init(
     context: ComponentFramework.Context<IInputs>,
@@ -54,7 +70,13 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
 
   public updateView(context: ComponentFramework.Context<IInputs>): void {
     this.context = context;
+    const dataSet = context.parameters.records;
+    if (!dataSet.loading && !dataSet.error) {
+      this.confirmedMoves.forEach((id) => delete this.pendingOverrides[id]);
+      this.confirmedMoves.clear();
+    }
     this.render();
+    this.requestNextPage();
   }
 
   public getOutputs(): IOutputs {
@@ -104,7 +126,7 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
   // ---------- rendering ----------
 
   private renderShell(message: string): void {
-    this.container.innerHTML = `<div class="pk-root"><div class="pk-status">${message}</div></div>`;
+    this.container.innerHTML = `<div class="pk-root"><div class="pk-status">${esc(message)}</div></div>`;
   }
 
   private render(): void {
@@ -112,7 +134,8 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
 
     const dataSet = this.context.parameters.records;
     if (dataSet.loading) {
-      this.renderShell("Loading records\u2026");
+      // Keep an existing board on screen while more data loads.
+      if (!this.container.querySelector(".pk-board")) this.renderShell("Loading records\u2026");
       return;
     }
     if (dataSet.error) {
@@ -139,6 +162,8 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
       board.appendChild(this.buildColumn(col.value, col.label, colRecords));
     });
 
+    const notice = this.partialNotice("pk");
+    if (notice) root.appendChild(notice);
     root.appendChild(board);
     this.container.innerHTML = "";
     this.container.appendChild(root);
@@ -189,7 +214,7 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
 
     col.innerHTML = `
       <div class="pk-col-head">
-        <span class="pk-col-title">${label}</span>
+        <span class="pk-col-title">${esc(label)}</span>
         <span class="pk-col-count">${records.length}</span>
       </div>
       ${totalText}
@@ -215,11 +240,11 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
     const formattedValue = this.valueField ? record.getFormattedValue(this.valueField) : "";
     const valueLine =
       this.valueField && formattedValue
-        ? `<div class="pk-card-value">${formattedValue}</div>`
+        ? `<div class="pk-card-value">${esc(formattedValue)}</div>`
         : "";
 
     card.innerHTML = `
-      <div class="pk-card-title">${title}</div>
+      <div class="pk-card-title">${esc(title)}</div>
       ${valueLine}
     `;
 
@@ -254,6 +279,41 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
     addBtn.addEventListener("click", () => this.createInColumn(columnValue));
   }
 
+  // ---------- paging ----------
+
+  /**
+   * A dataset only holds the pages loaded so far, so counts and totals would
+   * be wrong on bigger views. Asks for the next page until everything is in
+   * (or MAX_RECORDS is reached). Each page arrives as a new updateView call.
+   */
+  private requestNextPage(): void {
+    const dataSet = this.context.parameters.records;
+    if (dataSet.loading || dataSet.error) return;
+    const loaded = dataSet.sortedRecordIds.length;
+    if (!dataSet.paging?.hasNextPage || loaded >= MAX_RECORDS) return;
+    if (loaded === this.lastPageRequestAt) return; // already asked, or the host added nothing
+    this.lastPageRequestAt = loaded;
+    dataSet.paging.loadNextPage();
+  }
+
+  /** Tells the user when the numbers on the board don't cover the whole view yet. */
+  private partialNotice(prefix: string): HTMLElement | null {
+    const dataSet = this.context.parameters.records;
+    if (!dataSet.paging?.hasNextPage) return null;
+    const loaded = dataSet.sortedRecordIds.length;
+    const notice = document.createElement("div");
+    notice.className = `${prefix}-notice`;
+    notice.textContent =
+      `Showing the first ${loaded.toLocaleString()} records. ` +
+      `Counts and totals cover only these. Filter the view to see the rest.`;
+    return notice;
+  }
+
+  private refreshRecords(): void {
+    this.lastPageRequestAt = -1; // a refresh starts again from page one
+    this.context.parameters.records.refresh();
+  }
+
   // ---------- actions ----------
 
   private async moveCard(recordId: string, newValue: number): Promise<void> {
@@ -267,6 +327,7 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
       }
     }
 
+    this.confirmedMoves.delete(recordId);
     this.pendingOverrides[recordId] = newValue;
     this.render();
 
@@ -274,7 +335,8 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
       const payload: Record<string, unknown> = {};
       payload[this.groupByField] = newValue === -1 ? null : newValue;
       await this.context.webAPI.updateRecord(this.entityTypeName, recordId, payload);
-      this.context.parameters.records.refresh();
+      this.confirmedMoves.add(recordId);
+      this.refreshRecords();
     } catch (err) {
       delete this.pendingOverrides[recordId];
       window.alert(`Couldn't move record: ${(err as Error).message}`);
@@ -302,7 +364,7 @@ export class PipelineKanban implements ComponentFramework.StandardControl<IInput
             window.alert(`Created, but couldn't set the stage: ${(err as Error).message}`);
           }
         }
-        this.context.parameters.records.refresh();
+        this.refreshRecords();
         return;
       })
       .catch(() => {
