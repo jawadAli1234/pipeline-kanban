@@ -128,3 +128,10 @@
   border-color: var(--pk-teal);
   color: var(--pk-teal);
 }
+
+.pk-notice {
+  padding: 8px 16px;
+  font-size: 12.5px;
+  background: #FFF6DD;
+  color: #5C4400;
+}
